@@ -1,0 +1,63 @@
+Part 2: Database Design (Spring Boot / JPA)
+ Schema Overview
+Core Tables
+Company → Warehouses
+Company → Products
+Product → Inventory → Warehouse
+Product → Supplier
+Inventory → InventoryMovement
+Product → Bundle (self-referencing)
+
+ SQL DDL (Simplified)
+CREATE TABLE companies (
+  id BIGINT PRIMARY KEY,
+  name VARCHAR(255)
+);
+
+CREATE TABLE warehouses (
+  id BIGINT PRIMARY KEY,
+  company_id BIGINT,
+  name VARCHAR(255)
+);
+
+CREATE TABLE products (
+  id BIGINT PRIMARY KEY,
+  company_id BIGINT,
+  name VARCHAR(255),
+  sku VARCHAR(100) UNIQUE,
+  price DECIMAL(10,2),
+  low_stock_threshold INT
+);
+
+CREATE TABLE inventory (
+  id BIGINT PRIMARY KEY,
+  product_id BIGINT,
+  warehouse_id BIGINT,
+  quantity INT,
+  UNIQUE(product_id, warehouse_id)
+);
+
+ Missing Requirement Questions
+
+SKU uniqueness per company or global?
+
+What defines “recent sales”?
+
+Can bundles be stocked independently?
+
+Supplier priority?
+
+Multi-company warehouses allowed?
+
+Soft deletes required?
+
+ Design Justification
+
+Separate inventory table → multi-warehouse
+
+Inventory movements → audit & compliance
+
+Composite unique constraint → no duplicate stock rows
+
+Indexes on SKU, product_id, warehouse_id → fast queries
+

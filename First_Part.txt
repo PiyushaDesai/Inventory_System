@@ -1,0 +1,163 @@
+Part 1: Code Review & Debugging (Spring Boot)
+
+Original Logic Issues (Java Perspective)
+
+Technical Issues
+ No DTO / validation (@Valid, @NotNull)
+ SKU uniqueness not enforced
+
+ double used instead of BigDecimal
+
+ Product tied to a single warehouse
+
+ Multiple save() calls without transaction
+
+ No exception handling
+
+ Negative inventory allowed
+
+ Duplicate inventory rows possible
+
+ Correct Design Principles
+
+ Product is warehouse-independent
+
+ Inventory is product + warehouse
+
+ Use @Transactional
+
+ Use DTOs + validation
+
+ Enforce unique SKU
+
+ Use BigDecimal for price
+
+ Corrected Spring Boot Implementation
+
+Product Entity:-
+@Entity
+@Table(
+    name = "products",
+    uniqueConstraints = @UniqueConstraint(columnNames = "sku")
+)
+public class Product {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @NotNull
+    private String name;
+
+    @NotNull
+    private String sku;
+
+    @Column(precision = 10, scale = 2)
+    private BigDecimal price;
+
+    @ManyToOne
+    private Company company;
+
+    // getters & setters
+}
+
+Inventory Entity
+@Entity
+@Table(
+    name = "inventory",
+    uniqueConstraints = @UniqueConstraint(
+        columnNames = {"product_id", "warehouse_id"}
+    )
+)
+public class Inventory {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @ManyToOne
+    private Product product;
+
+    @ManyToOne
+    private Warehouse warehouse;
+
+    @Min(0)
+    private Integer quantity;
+}
+
+ Create Product Request DTO
+public class CreateProductRequest {
+
+    @NotBlank
+    private String name;
+
+    @NotBlank
+    private String sku;
+
+    private BigDecimal price;
+
+    private Long warehouseId;
+
+    @Min(0)
+    private Integer initialQuantity;
+
+    // getters & setters
+}
+
+ Service Layer (Corrected Logic)
+@Service
+public class ProductService {
+
+    @Transactional
+    public Long createProduct(CreateProductRequest request) {
+
+        if (productRepository.existsBySku(request.getSku())) {
+            throw new IllegalArgumentException("SKU already exists");
+        }
+
+        Product product = new Product();
+        product.setName(request.getName());
+        product.setSku(request.getSku());
+        product.setPrice(
+            request.getPrice() != null ? request.getPrice() : BigDecimal.ZERO
+        );
+
+        productRepository.save(product);
+
+        if (request.getWarehouseId() != null &&
+            request.getInitialQuantity() != null) {
+
+            Warehouse warehouse = warehouseRepository
+                .findById(request.getWarehouseId())
+                .orElseThrow(() -> new RuntimeException("Warehouse not found"));
+
+            Inventory inventory = new Inventory();
+            inventory.setProduct(product);
+            inventory.setWarehouse(warehouse);
+            inventory.setQuantity(request.getInitialQuantity());
+
+            inventoryRepository.save(inventory);
+        }
+
+        return product.getId();
+    }
+}
+
+ Controller
+@RestController
+@RequestMapping("/api/products")
+public class ProductController {
+
+    @PostMapping
+    public ResponseEntity<?> createProduct(
+        @Valid @RequestBody CreateProductRequest request
+    ) {
+        Long productId = productService.createProduct(request);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(Map.of(
+                    "message", "Product created",
+                    "product_id", productId
+                ));
+    }
+}
+

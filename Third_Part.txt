@@ -1,0 +1,121 @@
+Part 3: Low-Stock Alerts API (Spring Boot)
+ Endpoint
+GET /api/companies/{companyId}/alerts/low-stock
+
+Response DTO
+public class LowStockAlertDTO {
+
+    private Long productId;
+    private String productName;
+    private String sku;
+    private Long warehouseId;
+    private String warehouseName;
+    private Integer currentStock;
+    private Integer threshold;
+    private Integer daysUntilStockout;
+    private SupplierDTO supplier;
+}
+
+Business Assumptions
+
+Recent sales = last 30 days
+
+Daily sales = avg per day
+
+One primary supplier per product
+
+Threshold stored per product
+
+Service Implementation
+@Service
+public class AlertService {
+
+    public List<LowStockAlertDTO> getLowStockAlerts(Long companyId) {
+
+        List<Inventory> inventories =
+            inventoryRepository.findByCompanyId(companyId);
+
+        List<LowStockAlertDTO> alerts = new ArrayList<>();
+
+        for (Inventory inv : inventories) {
+            Product product = inv.getProduct();
+
+            int recentSales =
+                salesRepository.countSalesLast30Days(product.getId());
+
+            if (recentSales == 0) continue;
+
+            int threshold = product.getLowStockThreshold();
+            if (inv.getQuantity() >= threshold) continue;
+
+            int dailySales = Math.max(recentSales / 30, 1);
+            int daysLeft = inv.getQuantity() / dailySales;
+
+            Supplier supplier = product.getSuppliers().stream()
+                .findFirst()
+                .orElse(null);
+
+            alerts.add(buildAlert(inv, product, supplier, daysLeft));
+        }
+
+        return alerts;
+    }
+
+    private LowStockAlertDTO buildAlert(
+        Inventory inv,
+        Product product,
+        Supplier supplier,
+        int daysLeft
+    ) {
+        LowStockAlertDTO dto = new LowStockAlertDTO();
+        dto.setProductId(product.getId());
+        dto.setProductName(product.getName());
+        dto.setSku(product.getSku());
+        dto.setWarehouseId(inv.getWarehouse().getId());
+        dto.setWarehouseName(inv.getWarehouse().getName());
+        dto.setCurrentStock(inv.getQuantity());
+        dto.setThreshold(product.getLowStockThreshold());
+        dto.setDaysUntilStockout(daysLeft);
+
+        if (supplier != null) {
+            dto.setSupplier(
+                new SupplierDTO(
+                    supplier.getId(),
+                    supplier.getName(),
+                    supplier.getContactEmail()
+                )
+            );
+        }
+
+        return dto;
+    }
+}
+
+ Controller
+@GetMapping("/api/companies/{companyId}/alerts/low-stock")
+public ResponseEntity<?> lowStockAlerts(@PathVariable Long companyId) {
+
+    List<LowStockAlertDTO> alerts =
+        alertService.getLowStockAlerts(companyId);
+
+    return ResponseEntity.ok(
+        Map.of(
+            "alerts", alerts,
+            "total_alerts", alerts.size()
+        )
+    );
+}
+
+ Edge Cases Covered
+
+No sales → no alert
+
+Zero daily sales → safe calculation
+
+Missing supplier → nullable
+
+Multiple warehouses → evaluated independently
+
+High traffic → index-ready queries
+
+
